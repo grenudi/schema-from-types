@@ -1,6 +1,6 @@
 [package]
 name = "schema-from-types"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.74"
 description = "A data file's JSON Schema generated from the Rust types that write it, held fresh by one test, named on the file's first line at the producer's tag"

@@ -13,7 +13,7 @@ that names it.
 schemars = "1"
 
 [dev-dependencies]
-schema-from-types = { git = "https://github.com/grenudi/schema-from-types", tag = "v0.1.0" }
+schema-from-types = { git = "https://github.com/grenudi/schema-from-types", tag = "v0.1.1" }
 ```
 
 1. `#[derive(Deserialize, schemars::JsonSchema)]` on the type that reads the file.

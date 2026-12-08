@@ -115,10 +115,12 @@ impl Format {
         let l = line.trim();
         match self {
             Format::Toml => l.starts_with("#:schema"),
-            Format::Yaml => l
-                .trim_start_matches('#')
-                .trim()
-                .starts_with("yaml-language-server:"),
+            Format::Yaml => {
+                l.starts_with('#')
+                    && l.trim_start_matches('#')
+                        .trim()
+                        .starts_with("yaml-language-server:")
+            }
             Format::Edn => {
                 l.starts_with(';') && l.trim_start_matches(';').trim().starts_with("#:schema")
             }
@@ -148,6 +150,8 @@ pub enum Error {
     NotAnObject,
     /// The JSON could not be read.
     Json(String),
+    /// `$schema` is there, but not as the object's first key: it is not moved, for the rest is kept as written.
+    SchemaNotFirst,
 }
 
 impl fmt::Display for Error {
@@ -158,29 +162,42 @@ impl fmt::Display for Error {
                 "a JSON file names its schema by a key: it must be an object"
             ),
             Error::Json(e) => write!(f, "not JSON: {e}"),
+            Error::SchemaNotFirst => write!(
+                f,
+                "$schema is there, but not as the first key: move it first, then name it again"
+            ),
         }
     }
 }
 
 impl std::error::Error for Error {}
 
-/// The file's text with the line naming the schema at `url` first: a schema line already among its first
-/// lines is replaced; the rest of the text is kept as it is.
+const BOM: char = '\u{feff}';
+
+/// The file's text with the line naming the schema at `url` first: schema lines leading the file are
+/// replaced; the rest of the text is kept as it is, its line endings (LF or CRLF) and a byte-order mark
+/// included. Naming a file twice gives the same text.
 pub fn named(format: Format, text: &str, url: &str) -> Result<String, Error> {
-    match format.comment_line(url) {
+    let (bom, text) = match text.strip_prefix(BOM) {
+        Some(rest) => (BOM.to_string(), rest),
+        None => (String::new(), text),
+    };
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let named = match format.comment_line(url) {
         Some(line) => {
             let rest = text
                 .split_inclusive('\n')
                 .skip_while(|l| format.is_schema_line(l))
                 .collect::<String>();
-            Ok(format!("{line}\n{rest}"))
+            format!("{line}{nl}{rest}")
         }
-        None => json_named(text, url),
-    }
+        None => json_named(text, url, nl)?,
+    };
+    Ok(format!("{bom}{named}"))
 }
 
 /// JSON: `$schema` as the object's first key, set to the URL; the other keys and their text kept.
-fn json_named(text: &str, url: &str) -> Result<String, Error> {
+fn json_named(text: &str, url: &str, nl: &str) -> Result<String, Error> {
     let value: serde_json::Value =
         serde_json::from_str(text).map_err(|e| Error::Json(e.to_string()))?;
     let object = value.as_object().ok_or(Error::NotAnObject)?;
@@ -188,9 +205,7 @@ fn json_named(text: &str, url: &str) -> Result<String, Error> {
     let quoted = serde_json::to_string(url).expect("a string is JSON");
     let body = &text[open + 1..];
     let body = if object.contains_key("$schema") {
-        without_first_schema_key(body).ok_or_else(|| {
-            Error::Json("$schema is there, but not as the first key: move it first".into())
-        })?
+        without_first_schema_key(body).ok_or(Error::SchemaNotFirst)?
     } else {
         body.to_string()
     };
@@ -204,14 +219,14 @@ fn json_named(text: &str, url: &str) -> Result<String, Error> {
     let empty = object.len() == usize::from(object.contains_key("$schema"));
     let sep = if empty { "" } else { "," };
     Ok(format!(
-        "{}{{\n{indent}\"$schema\": {quoted}{sep}{}",
+        "{}{{{nl}{indent}\"$schema\": {quoted}{sep}{}",
         &text[..open],
         if empty {
-            format!("\n{}", body.trim_start())
-        } else if body.starts_with('\n') {
+            format!("{nl}{}", body.trim_start())
+        } else if body.starts_with('\n') || body.starts_with("\r\n") {
             body
         } else {
-            format!("\n{indent}{}", body.trim_start())
+            format!("{nl}{indent}{}", body.trim_start())
         }
     ))
 }
@@ -315,6 +330,41 @@ mod tests {
             format!("{{\n  \"$schema\": \"{URL}\"\n}}")
         );
         assert_eq!(named(Format::Json, "[1]", URL), Err(Error::NotAnObject));
+        assert_eq!(
+            named(Format::Json, "{\"a\": 1, \"$schema\": \"old\"}", URL),
+            Err(Error::SchemaNotFirst)
+        );
+    }
+
+    // the cases a review of 0.1.0 found (2026-12-08): CRLF, a byte-order mark, a YAML key that is not a
+    // comment, and naming twice
+    #[test]
+    fn line_endings_and_a_bom_are_kept_and_naming_twice_changes_nothing() {
+        assert_eq!(
+            named(Format::Toml, "a = 1\r\n", URL).unwrap(),
+            format!("#:schema {URL}\r\na = 1\r\n")
+        );
+        assert_eq!(
+            named(Format::Json, "{\r\n  \"a\": 1\r\n}\r\n", URL).unwrap(),
+            format!("{{\r\n  \"$schema\": \"{URL}\",\r\n  \"a\": 1\r\n}}\r\n")
+        );
+        assert_eq!(
+            named(Format::Toml, "\u{feff}a = 1\n", URL).unwrap(),
+            format!("\u{feff}#:schema {URL}\na = 1\n")
+        );
+        assert_eq!(
+            named(Format::Yaml, "yaml-language-server: x\n", URL).unwrap(),
+            format!("# yaml-language-server: $schema={URL}\nyaml-language-server: x\n")
+        );
+        for (format, text) in [
+            (Format::Toml, "a = 1\n"),
+            (Format::Json, "{\n  \"a\": {\"b\": 1}\n}\n"),
+            (Format::Yaml, "a: 1\n"),
+            (Format::Edn, "{:a 1}\n"),
+        ] {
+            let once = named(format, text, URL).unwrap();
+            assert_eq!(named(format, &once, URL).unwrap(), once, "{format:?}");
+        }
     }
 
     #[test]
