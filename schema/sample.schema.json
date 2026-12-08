@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Sample",
+  "description": "A declaration, as a producer's data file would hold one.",
+  "type": "object",
+  "properties": {
+    "count": {
+      "description": "How many, when known.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 0
+    },
+    "name": {
+      "description": "Its name.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ]
+}

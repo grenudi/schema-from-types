@@ -1,0 +1,17 @@
+[package]
+name = "schema-from-types"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+description = "A data file's JSON Schema generated from the Rust types that write it, held fresh by one test, named on the file's first line at the producer's tag"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/grenudi/schema-from-types"
+keywords = ["json-schema", "schemars", "toml", "edn", "testing"]
+categories = ["development-tools::testing", "encoding"]
+
+[dependencies]
+schemars = "1"
+serde_json = "1"
+
+[dev-dependencies]
+schemars = { version = "1", features = ["derive"] }
