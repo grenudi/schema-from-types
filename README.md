@@ -54,4 +54,6 @@ let text = schema_from_types::named(schema_from_types::Format::Toml, &text, &url
 - **a project's own test** (rmcp's `UPDATE_SCHEMA`, pathlint's generator binary): the same ten lines in each
   project, each with its own draft and variable; this crate is those lines once.
 
-Licence: MIT OR Apache-2.0.
+## Licence
+
+[0BSD](LICENSE).
